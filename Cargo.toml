@@ -1,0 +1,15 @@
+[package]
+name = "fastlang"
+version = "1.0.0"
+edition = "2024"
+description = "Zero-lag, zero-animation, anti-rollback keyboard layout switcher for macOS"
+
+[dependencies]
+# Zero third-party Rust crates: 0 supply-chain risk, 0 telemetry, tiny native binary.
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
