@@ -1,6 +1,7 @@
 #import "bridge.h"
 #import <ApplicationServices/ApplicationServices.h>
 #import <mach/mach.h>
+#import <signal.h>
 
 static NSString *const kLaunchAgentLabel = @"com.fastlang.app";
 
@@ -191,12 +192,32 @@ static FastLangAppDelegate *g_delegate = nil;
         AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)opts);
     }
 
+    NSRunningApplication *front = [[NSWorkspace sharedWorkspace] frontmostApplication];
+    if (front) {
+        fastlang_tap_set_frontmost_pid(front.processIdentifier);
+    }
+
+    fastlang_tap_sync_caps_remap(fastlang_rust_get_hotkey_mode());
     fastlang_tap_start();
 
     NSNotificationCenter *nc = [[NSWorkspace sharedWorkspace] notificationCenter];
+    [nc addObserver:self selector:@selector(onAppActivated:) name:NSWorkspaceDidActivateApplicationNotification object:nil];
     [nc addObserver:self selector:@selector(onWake:) name:NSWorkspaceDidWakeNotification object:nil];
     [nc addObserver:self selector:@selector(onWake:) name:NSWorkspaceScreensDidWakeNotification object:nil];
     [nc addObserver:self selector:@selector(onWake:) name:NSWorkspaceSessionDidBecomeActiveNotification object:nil];
+
+    // Restore Caps Lock HID mapping cleanly even on SIGTERM/SIGINT (e.g. pkill / shutdown).
+    signal(SIGTERM, SIG_IGN);
+    signal(SIGINT, SIG_IGN);
+    dispatch_source_t sigTerm = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, SIGTERM, 0, dispatch_get_main_queue());
+    dispatch_source_set_event_handler(sigTerm, ^{
+        fastlang_tap_restore_caps_remap();
+        fastlang_tap_stop();
+        [NSApp terminate:nil];
+    });
+    dispatch_resume(sigTerm);
+    static dispatch_source_t keepSigTerm;
+    keepSigTerm = sigTerm;
 
     self.watchdog = [NSTimer scheduledTimerWithTimeInterval:3.0
                                                      target:self
@@ -207,8 +228,21 @@ static FastLangAppDelegate *g_delegate = nil;
     [self onWatchdog:nil];
 }
 
+- (void)applicationWillTerminate:(NSNotification *)notification {
+    fastlang_tap_restore_caps_remap();
+    fastlang_tap_stop();
+}
+
+- (void)onAppActivated:(NSNotification *)note {
+    NSRunningApplication *app = note.userInfo[NSWorkspaceApplicationKey];
+    if (app) {
+        fastlang_tap_set_frontmost_pid(app.processIdentifier);
+    }
+}
+
 - (void)onWake:(NSNotification *)note {
     fastlang_tap_ensure_healthy();
+    fastlang_tap_sync_caps_remap(fastlang_rust_get_hotkey_mode());
     fastlang_tis_reload_sources();
 }
 
@@ -231,6 +265,7 @@ static FastLangAppDelegate *g_delegate = nil;
 - (void)onOpenAX:(id)s         { fastlang_rust_on_menu_action(FASTLANG_MENU_OPEN_AX, 0); }
 - (void)onRebuild:(id)s        { fastlang_rust_on_menu_action(FASTLANG_MENU_REBUILD_TAP, 0); }
 - (void)onQuit:(id)s {
+    fastlang_tap_restore_caps_remap();
     fastlang_tap_stop();
     [NSApp terminate:nil];
 }
@@ -242,6 +277,7 @@ static FastLangAppDelegate *g_delegate = nil;
                 ax:(int32_t)ax
               code:(NSString *)code
               name:(NSString *)name {
+    fastlang_tap_sync_caps_remap(hotkey);
     self.statusItem.button.image = make_lang_menubar_badge(code);
 
     if (!ax) {

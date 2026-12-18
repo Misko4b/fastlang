@@ -80,6 +80,9 @@ void fastlang_tap_start(void);
 void fastlang_tap_stop(void);
 BOOL fastlang_tap_is_healthy(void);
 void fastlang_tap_ensure_healthy(void);
+void fastlang_tap_set_frontmost_pid(pid_t pid);
+void fastlang_tap_sync_caps_remap(int32_t hotkey_mode);
+void fastlang_tap_restore_caps_remap(void);
 
 #endif // __OBJC__
 

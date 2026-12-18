@@ -8,6 +8,8 @@ LABEL="com.fastlang.app"
 echo "Stopping FastLang..."
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 pkill -x FastLang 2>/dev/null || true
+# Restore Caps Lock HID mapping if Caps Lock mode was active
+hidutil property --set '{"UserKeyMapping":[]}' >/dev/null 2>&1 || true
 
 echo "Removing LaunchAgent and /Applications/FastLang.app..."
 rm -f "$PLIST_PATH"
